@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cálculo de taludes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: técnico y sobrio, como una hoja de cálculo geotécnica bien maquetada.
+   IDEA: la sección transversal de un informe geotécnico, con el círculo de rotura dibujado encima.
+   PICTURE: perfil del talud a escala con estratos, malla de centros coloreada por FS y el círculo crítico con sus rebanadas.
+   COLOUR and TYPE: tierra arcillosa dominante, ocre de apoyo, rojo de rotura como acento; IBM Plex Sans + Condensed para cifras.
+   LAYOUT: datos a la izquierda en una columna estrecha, perfil grande con el FS en grande encima; tabla de rebanadas debajo. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1ec,#17130f);--panel:light-dark(#fff,#211b16);--ink:light-dark(#1d1712,#efe8df);--mute:light-dark(#6d6259,#a99d91);
+--line:light-dark(#ddd4c8,#3a3029);--soil:light-dark(#b98e5a,#8a6a43);--soil2:light-dark(#8a6340,#6b4e31);--sky:light-dark(#fbfaf7,#1d1813);
+--red:#d4321c;--ok:#2f7d4f;--warn:#c98a00;--water:#2b7bb9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--soil2);color:#fff;padding:22px max(4vw,16px) 18px}
+header h1{margin:0;font:600 clamp(28px,4vw,42px)/1.05 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;text-wrap:balance}
+header p{margin:6px 0 0;opacity:.85;max-width:70ch}
+main{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:20px;padding:20px max(4vw,16px);max-width:1440px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}#out{order:-1}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+form .card+.card{margin-top:14px}
+h2{font:600 17px/1.2 "IBM Plex Sans",sans-serif;margin:0 0 10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
+input,select{font:16px "IBM Plex Sans",sans-serif;padding:9px 10px;min-height:44px;border:1px solid var(--line);border-radius:7px;background:var(--sky);color:var(--ink);width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--soil);outline-offset:1px}
+button{font:600 15px "IBM Plex Sans",sans-serif;min-height:44px;padding:0 16px;border-radius:7px;border:1px solid var(--soil2);background:var(--soil2);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{flex:1}
+.tabs button[aria-selected=false]{background:transparent;color:var(--ink);border-color:var(--line)}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.fs{border-left:5px solid var(--line);padding:4px 12px}
+.fs b{display:block;font:600 clamp(34px,5vw,52px)/1 "IBM Plex Sans Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.fs span{font-size:13px;color:var(--mute)}
+.fs.ok{border-color:var(--ok)}.fs.ok b{color:var(--ok)}.fs.ko{border-color:var(--red)}.fs.ko b{color:var(--red)}.fs.mid{border-color:var(--warn)}.fs.mid b{color:var(--warn)}
+.fig{position:relative;height:clamp(300px,48vh,520px);border-radius:8px;overflow:hidden;background:var(--sky);border:1px solid var(--line)}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:middle;border-radius:2px}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.msg{font-size:14px;margin:8px 0 0;color:var(--warn)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mute);font-weight:500;position:sticky;top:0;background:var(--panel)}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.hide{display:none}
+pre{white-space:pre-wrap;font-size:12px;background:var(--sky);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:240px;overflow:auto}
+@media(prefers-reduced-motion:no-preference){.fs b{transition:color .3s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Cálculo de estabilidad de taludes</h1>
+  <p>Rotura circular por Bishop simplificado y Fellenius con búsqueda del círculo crítico, y talud infinito. Suelo homogéneo, presión intersticial r<sub>u</sub>, sobrecarga y sismo pseudoestático.</p>
+</header>
+<main>
+<form id="f" autocomplete="off">
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="t-circ" aria-selected="true">Rotura circular</button>
+    <button type="button" role="tab" id="t-inf" aria-selected="false">Talud infinito</button>
+  </div>
+  <div class="card">
+    <h2>Geometría</h2>
+    <div class="grid2">
+      <label>Altura H (m)<input id="H" type="number" step="0.1" min="0.5" value="10"></label>
+      <label>Ángulo β (°)<input id="beta" type="number" step="0.5" min="5" max="85" value="33.7"></label>
+      <label class="circ">Estrato firme bajo el pie D (m)<input id="D" type="number" step="0.5" min="0" value="5"></label>
+      <label class="circ">Sobrecarga en coronación q (kPa)<input id="q" type="number" step="1" min="0" value="0"></label>
+      <label class="inf hide">Profundidad del plano z (m)<input id="z" type="number" step="0.1" min="0.1" value="3"></label>
+      <label class="inf hide">Saturación m = h<sub>w</sub>/z<input id="m" type="number" step="0.05" min="0" max="1" value="0"></label>
+    </div>
+    <p class="note" id="ratio"></p>
+  </div>
+  <div class="card">
+    <h2>Terreno</h2>
+    <div class="grid2">
+      <label>Peso específico γ (kN/m³)<input id="g" type="number" step="0.1" min="1" value="19"></label>
+      <label>Cohesión efectiva c' (kPa)<input id="c" type="number" step="0.5" min="0" value="10"></label>
+      <label>Rozamiento φ' (°)<input id="phi" type="number" step="0.5" min="0" max="60" value="28"></label>
+      <label class="circ">Coef. presión intersticial r<sub>u</sub><input id="ru" type="number" step="0.05" min="0" max="0.8" value="0"></label>
+      <label>Coef. sísmico k<sub>h</sub><input id="kh" type="number" step="0.01" min="0" max="0.5" value="0"></label>
+      <label>FS exigido<input id="fsr" type="number" step="0.05" min="1" value="1.5"></label>
+    </div>
+  </div>
+  <div class="card circ">
+    <details>
+      <summary>Búsqueda del círculo crítico</summary>
+      <div class="grid2" style="margin-top:8px">
+        <label>Centros en X<input id="nx" type="number" min="5" max="60" value="25"></label>
+        <label>Centros en Y<input id="ny" type="number" min="5" max="60" value="25"></label>
+        <label>Radios por centro<input id="nr" type="number" min="3" max="40" value="15"></label>
+        <label>Rebanadas<input id="ns" type="number" min="10" max="100" value="40"></label>
+        <label>Prof. mínima de rotura (m)<input id="dmin" type="number" step="0.1" min="0" value="0.5"></label>
+        <label>Método que se dibuja<select id="meth"><option value="b">Bishop simplificado</option><option value="f">Fellenius</option></select></label>
+      </div>
+      <p class="note">La malla de centros cubre de −0,5H a L+1,0H en horizontal y de 0,6H a 2,5H en vertical sobre el pie. Cada centro prueba círculos por el pie y tangentes a cotas entre −D y 0,9H.</p>
+    </details>
+  </div>
+  <div class="row">
+    <button type="submit">Calcular</button>
+    <button type="button" class="ghost" id="reset">Valores de ejemplo</button>
+    <button type="button" class="ghost" id="copy">Copiar resultados</button>
+  </div>
+  <p class="msg" id="copied" aria-live="polite"></p>
+</form>
+
+<section id="out">
+  <div class="card">
+    <div class="res" id="res"></div>
+    <div class="fig circ" id="figbox"><canvas id="cv"></canvas></div>
+    <div class="legend circ">
+      <span><i style="background:var(--soil)"></i>Terreno</span>
+      <span><i style="background:var(--red)"></i>Círculo crítico</span>
+      <span><i style="background:linear-gradient(90deg,#d4321c,#e0b000,#2f7d4f)"></i>FS mínimo por centro (bajo → alto)</span>
+    </div>
+    <p class="msg" id="warn"></p>
+    <p class="note">Herramienta de predimensionado. FS exigido a comprobar con la normativa aplicable (CTE DB SE-C, Guía de cimentaciones en obras de carretera, Eurocódigo 7). No sustituye el informe de un técnico competente.</p>
+  </div>
+  <div class="card circ" style="margin-top:14px">
+    <h2 id="tt">Rebanadas del círculo crítico</h2>
+    <div class="scroll" style="max-height:360px"><table id="tab"></table></div>
+  </div>
+</section>
+</main>
+
+<script>
+{
+// CORE-START — cálculo (sin DOM), reutilizable y testeable
+const rad = d => d * Math.PI / 180;
+
+function geom(H, beta) {
+  const L = H / Math.tan(rad(beta));
+  const ground = x => x <= 0 ? 0 : x >= L ? H : x * H / L;
+  return { H, L, ground };
+}
+
+// Intervalo [xa, xb] donde el arco inferior del círculo queda por debajo del terreno
+function circleCut(G, xc, yc, R) {
+  const N = 240, x0 = xc - R, x1 = xc + R;
+  const f = x => G.ground(x) - (yc - Math.sqrt(Math.max(0, R * R - (x - xc) ** 2)));
+  const segs = []; let prev = f(x0), px = x0, start = null;
+  if (prev > 0) return null;
+  for (let i = 1; i <= N; i++) {
+    const x = x0 + (x1 - x0) * i / N, v = f(x);
+    if (prev <= 0 && v > 0) start = bis(f, px, x);
+    if (prev > 0 && v <= 0) segs.push([start, bis(f, px, x)]);
+    prev = v; px = x;
+  }
+  if (prev > 0 || segs.length !== 1) return null;
+  return segs[0];
+}
+function bis(f, a, b) { let fa = f(a); for (let i = 0; i < 40; i++) { const m = (a + b) / 2, fm = f(m); if ((fa > 0) === (fm > 0)) { a = m; fa = fm; } else b = m; } return (a + b) / 2; }
+
+function slices(G, p, xc, yc, R, xa, xb) {
+  const n = p.ns, b = (xb - xa) / n, out = [];
+  for (let i = 0; i < n; i++) {
+    const xm = xa + b * (i + 0.5);
+    const yt = G.ground(xm), yb = yc - Math.sqrt(Math.max(0, R * R - (xm - xc) ** 2));
+    const h = Math.max(0, yt - yb);
+    const al = Math.asin(Math.max(-1, Math.min(1, (xm - xc) / R)));
+    const Ws = p.g * h * b;                       // peso del suelo
+    const Q = (xm >= G.L ? p.q : 0) * b;          // sobrecarga
+    const u = p.ru * p.g * h;                     // presión intersticial en la base
+    out.push({ xm, b, h, yt, yb, al, Ws, Q, W: Ws + Q, u, ycg: yb + h / 2 });
+  }
+  return out;
+}
+
+function fsCircle(G, p, xc, yc, R) {
+  const cut = circleCut(G, xc, yc, R);
+  if (!cut) return null;
+  const S = slices(G, p, xc, yc, R, cut[0], cut[1]);
+  if (Math.max(...S.map(s => s.h)) < Math.max(p.dmin, 1e-3)) return null;
+  if (Math.min(...S.map(s => s.yb)) < -p.D - 1e-6) return null;
+  const tf = Math.tan(rad(p.phi)), c = p.c, kh = p.kh;
+  let drive = 0;
+  for (const s of S) drive += s.W * Math.sin(s.al) + kh * s.Ws * (yc - s.ycg) / R;
+  if (drive <= 1e-6) return null;
+  // Fellenius
+  let resF = 0;
+  for (const s of S) {
+    const ca = Math.cos(s.al), l = s.b / ca;
+    const N = Math.max(0, s.W * ca - kh * s.Ws * Math.sin(s.al) - s.u * l);
+    resF += c * l + N * tf;
+  }
+  const F = resF / drive;
+  // Bishop simplificado (iterativo, mα acotado a 0,2)
+  let B = Math.max(F, 0.5), clip = false;
+  for (let it = 0; it < 100; it++) {
+    let res = 0;
+    for (const s of S) {
+      let ma = Math.cos(s.al) + Math.sin(s.al) * tf / B;
+      if (ma < 0.2) { ma = 0.2; clip = true; }
+      res += (c * s.b + Math.max(0, s.W - s.u * s.b) * tf) / ma;
+    }
+    const nb = res / drive;
+    if (Math.abs(nb - B) < 1e-5) { B = nb; break; }
+    B = nb;
+  }
+  return { F, B, S, xa: cut[0], xb: cut[1], drive, clip };
+}
+
+function search(p) {
+  const G = geom(p.H, p.beta), H = p.H, L = G.L;
+  const best = { f: null, b: null }, pts = [];
+  for (let i = 0; i < p.nx; i++) for (let j = 0; j < p.ny; j++) {
+    const xc = -0.5 * H + (L + 1.5 * H) * i / (p.nx - 1);
+    const yc = 0.6 * H + 1.9 * H * j / (p.ny - 1);
+    if (yc <= G.ground(xc)) continue;
+    const Rs = [Math.hypot(xc, yc)];
+    for (let k = 0; k < p.nr; k++) {
+      const yt = -p.D + (0.9 * H + p.D) * k / (p.nr - 1);
+      if (yc - yt > 0.05 * H) Rs.push(yc - yt);
+    }
+    let local = null;
+    for (const R of Rs) {
+      const r = fsCircle(G, p, xc, yc, R);
+      if (!r) continue;
+      const cand = { xc, yc, R, ...r };
+      if (!best.f || r.F < best.f.F) best.f = cand;
+      if (!best.b || r.B < best.b.B) best.b = cand;
+      const v = p.meth === 'f' ? r.F : r.B;
+      if (local === null || v < local) local = v;
+    }
+    if (local !== null) pts.push({ xc, yc, v: local });
+  }
+  return { G, best, pts };
+}
+
+function infinite(p) {
+  const b = rad(p.beta), z = p.z, gw = 9.81;
+  const tau = p.g * z * Math.sin(b) * Math.cos(b);
+  const sn = p.g * z * Math.cos(b) ** 2, u = p.m * gw * z * Math.cos(b) ** 2;
+  // sismo: componente horizontal kh·W proyectada sobre el plano
+  const W = p.g * z;
+  const T = tau + p.kh * W * Math.cos(b) ** 2;
+  const N = sn - p.kh * W * Math.sin(b) * Math.cos(b);
+  const FS = (p.c + Math.max(0, N - u) * Math.tan(rad(p.phi))) / T;
+  return { FS, tau: T, sn: N, u };
+}
+// CORE-END
+
+if (typeof module !== 'undefined') { module.exports = { geom, fsCircle, search, infinite }; }
+if (typeof document !== 'undefined') {
+const $ = id => document.getElementById(id);
+const ids = ['H','beta','D','q','z','m','g','c','phi','ru','kh','fsr','nx','ny','nr','ns','dmin','meth'];
+const DEF = { H:10, beta:33.7, D:5, q:0, z:3, m:0, g:19, c:10, phi:28, ru:0, kh:0, fsr:1.5, nx:25, ny:25, nr:15, ns:40, dmin:0.5, meth:'b' };
+let mode = 'circ', last = null;
+try { const s = JSON.parse(localStorage.getItem('taludes') || 'null'); if (s) { for (const k of ids) if (s[k] != null) $(k).value = s[k]; if (s.mode) mode = s.mode; } } catch (e) {}
+
+const read = () => { const p = {}; for (const k of ids) p[k] = k === 'meth' ? $(k).value : parseFloat($(k).value); p.nx = Math.round(p.nx); p.ny = Math.round(p.ny); p.nr = Math.round(p.nr); p.ns = Math.round(p.ns); return p; };
+const fmt = (v, d = 2) => Number.isFinite(v) ? v.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+const cls = (v, r) => v >= r ? 'ok' : v >= 1 ? 'mid' : 'ko';
+const box = (t, v, r, sub) => `<div class="fs ${cls(v, r)}"><span>${t}</span><b>${fmt(v)}</b><span>${sub}</span></div>`;
+
+function setMode(m) {
+  mode = m;
+  $('t-circ').setAttribute('aria-selected', m === 'circ'); $('t-inf').setAttribute('aria-selected', m === 'inf');
+  document.querySelectorAll('.circ').forEach(e => e.classList.toggle('hide', m !== 'circ'));
+  document.querySelectorAll('.inf').forEach(e => e.classList.toggle('hide', m !== 'inf'));
+  run();
+}
+
+function valid(p) {
+  const bad = ids.filter(k => k !== 'meth' && !Number.isFinite(p[k]));
+  if (bad.length) return 'Revisa los campos: ' + bad.join(', ');
+  if (p.beta <= 0 || p.beta >= 90) return 'El ángulo β debe estar entre 0° y 90°.';
+  if (p.H <= 0 || p.g <= 0) return 'H y γ deben ser positivos.';
+  return '';
+}
+
+function run() {
+  const p = read();
+  try { localStorage.setItem('taludes', JSON.stringify({ ...p, mode })); } catch (e) {}
+  $('ratio').textContent = `Talud ${fmt(1 / Math.tan(rad(p.beta)), 2)}H:1V · proyección horizontal L = ${fmt(p.H / Math.tan(rad(p.beta)), 2)} m`;
+  const err = valid(p); $('warn').textContent = err;
+  if (err) { $('res').innerHTML = ''; return; }
+  if (mode === 'inf') {
+    const r = infinite(p); last = { modo: 'talud infinito', datos: p, ...r };
+    $('res').innerHTML = box('FS talud infinito', r.FS, p.fsr, `exigido ${fmt(p.fsr)}`) +
+      `<div class="fs"><span>Tensión tangencial τ</span><b>${fmt(r.tau, 1)}</b><span>kPa en el plano</span></div>` +
+      `<div class="fs"><span>Tensión normal σ − u</span><b>${fmt(Math.max(0, r.sn - r.u), 1)}</b><span>kPa efectiva</span></div>`;
+    $('warn').textContent = p.c === 0 && p.m === 0 && p.kh === 0 ? `Con c' = 0 y suelo seco, FS = tan φ'/tan β, independiente de z.` : '';
+    return;
+  }
+  $('res').innerHTML = '<div class="fs"><span>Calculando…</span><b>…</b></div>';
+  requestAnimationFrame(() => {
+    const S = search(p); last = S;
+    const b = S.best.b, f = S.best.f;
+    if (!b) { $('res').innerHTML = ''; $('warn').textContent = 'No se ha encontrado ningún círculo válido. Aumenta D o reduce la profundidad mínima.'; draw(); $('tab').innerHTML = ''; return; }
+    $('res').innerHTML = box('FS Bishop simplificado', b.B, p.fsr, `exigido ${fmt(p.fsr)}`) +
+      box('FS Fellenius', f.F, p.fsr, 'método ordinario') +
+      `<div class="fs"><span>Círculo crítico (${p.meth === 'f' ? 'Fellenius' : 'Bishop'})</span><b style="font-size:24px">R ${fmt(pick().R, 1)} m</b><span>centro (${fmt(pick().xc, 1)}; ${fmt(pick().yc, 1)}) m</span></div>`;
+    const w = [];
+    if (b.clip) w.push('Bishop: algún mα < 0,2 se ha acotado; revisa el círculo crítico.');
+    const k = pick(), eps = 1e-6, H = p.H, L = S.G.L;
+    if (Math.abs(k.xc - (-0.5 * H)) < eps || Math.abs(k.xc - (L + H)) < eps || Math.abs(k.yc - 0.6 * H) < eps || Math.abs(k.yc - 2.5 * H) < eps) w.push('El centro crítico está en el borde de la malla: el mínimo podría estar fuera.');
+    if (Math.min(...k.S.map(s => s.yb)) <= -p.D + 0.01) w.push('El círculo crítico toca el estrato firme: la profundidad D condiciona el resultado.');
+    $('warn').textContent = w.join(' ');
+    draw(); table();
+  });
+}
+const pick = () => last && last.best && (read().meth === 'f' ? last.best.f : last.best.b);
+
+function table() {
+  const k = pick(); if (!k) return;
+  $('tt').textContent = `Rebanadas del círculo crítico (${read().meth === 'f' ? 'Fellenius' : 'Bishop'}) — ${k.S.length} rebanadas`;
+  const h = ['Nº', 'x (m)', 'b (m)', 'h (m)', 'α (°)', 'W (kN/m)', 'u (kPa)'];
+  $('tab').innerHTML = `<thead><tr>${h.map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>` +
+    k.S.map((s, i) => `<tr><td>${i + 1}</td><td>${fmt(s.xm)}</td><td>${fmt(s.b)}</td><td>${fmt(s.h)}</td><td>${fmt(s.al * 180 / Math.PI, 1)}</td><td>${fmt(s.W, 1)}</td><td>${fmt(s.u, 1)}</td></tr>`).join('') + '</tbody>';
+}
+
+const cv = $('cv');
+function draw() {
+  const W = cv.clientWidth, Hh = cv.clientHeight; if (!W || !Hh || mode !== 'circ') return;
+  const dpr = window.devicePixelRatio || 1; cv.width = W * dpr; cv.height = Hh * dpr;
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, Hh);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const p = read(), G = last ? last.G : geom(p.H, p.beta), H = p.H, L = G.L;
+  const X0 = -1.6 * H, X1 = L + 2 * H, Y0 = -p.D - 0.3 * H, Y1 = 2.7 * H;
+  const s = Math.min((W - 20) / (X1 - X0), (Hh - 20) / (Y1 - Y0));
+  const ox = (W - s * (X1 - X0)) / 2, oy = (Hh - s * (Y1 - Y0)) / 2;
+  const tx = v => ox + (v - X0) * s, ty = v => Hh - oy - (v - Y0) * s;
+  // terreno
+  x.fillStyle = col('--soil'); x.beginPath(); x.moveTo(tx(X0), ty(0)); x.lineTo(tx(0), ty(0)); x.lineTo(tx(L), ty(H)); x.lineTo(tx(X1), ty(H)); x.lineTo(tx(X1), ty(-p.D)); x.lineTo(tx(X0), ty(-p.D)); x.closePath(); x.fill();
+  x.fillStyle = col('--soil2'); x.fillRect(tx(X0), ty(-p.D), (X1 - X0) * s, (p.D + 0.3 * H) * s);
+  x.fillStyle = '#fff'; x.font = '12px "IBM Plex Sans",sans-serif'; x.fillText('Estrato firme', tx(X0) + 8, ty(-p.D) + 16);
+  // sobrecarga
+  if (p.q > 0) { x.strokeStyle = col('--ink'); x.lineWidth = 1; for (let v = L + 0.1 * H; v < X1; v += 0.25 * H) { x.beginPath(); x.moveTo(tx(v), ty(H) - 18); x.lineTo(tx(v), ty(H) - 3); x.lineTo(tx(v) - 3, ty(H) - 8); x.moveTo(tx(v), ty(H) - 3); x.lineTo(tx(v) + 3, ty(H) - 8); x.stroke(); } x.fillStyle = col('--ink'); x.fillText(`q = ${p.q} kPa`, tx(L + 0.2 * H), ty(H) - 24); }
+  if (!last || !last.pts) return;
+  // malla de centros coloreada
+  const vs = last.pts.map(q => q.v), mn = Math.min(...vs), mx = Math.min(Math.max(...vs), mn * 2.5);
+  for (const q of last.pts) { const t = Math.max(0, Math.min(1, (q.v - mn) / ((mx - mn) || 1))); x.fillStyle = ramp(t); x.beginPath(); x.arc(tx(q.xc), ty(q.yc), 3, 0, 7); x.fill(); }
+  const k = pick(); if (!k) return;
+  // masa deslizante y rebanadas
+  x.fillStyle = 'rgba(212,50,28,.18)'; x.beginPath();
+  x.moveTo(tx(k.xa), ty(G.ground(k.xa)));
+  for (let i = 0; i <= 80; i++) { const v = k.xa + (k.xb - k.xa) * i / 80; x.lineTo(tx(v), ty(G.ground(v))); }
+  for (let i = 80; i >= 0; i--) { const v = k.xa + (k.xb - k.xa) * i / 80; x.lineTo(tx(v), ty(k.yc - Math.sqrt(Math.max(0, k.R * k.R - (v - k.xc) ** 2)))); }
+  x.fill();
+  x.strokeStyle = 'rgba(212,50,28,.45)'; x.lineWidth = 1;
+  for (const sl of k.S) { const xl = sl.xm - sl.b / 2; x.beginPath(); x.moveTo(tx(xl), ty(G.ground(xl))); x.lineTo(tx(xl), ty(k.yc - Math.sqrt(Math.max(0, k.R * k.R - (xl - k.xc) ** 2)))); x.stroke(); }
+  x.strokeStyle = col('--red'); x.lineWidth = 2.5; x.beginPath();
+  const a0 = Math.atan2(G.ground(k.xa) - k.yc, k.xa - k.xc), a1 = Math.atan2(G.ground(k.xb) - k.yc, k.xb - k.xc);
+  for (let i = 0; i <= 100; i++) { const a = a0 + (a1 - a0) * i / 100; const v = k.xc + k.R * Math.cos(a), w = k.yc + k.R * Math.sin(a); i ? x.lineTo(tx(v), ty(w)) : x.moveTo(tx(v), ty(w)); }
+  x.stroke();
+  x.setLineDash([4, 4]); x.lineWidth = 1; x.beginPath(); x.moveTo(tx(k.xc), ty(k.yc)); x.lineTo(tx(k.xa), ty(G.ground(k.xa))); x.moveTo(tx(k.xc), ty(k.yc)); x.lineTo(tx(k.xb), ty(G.ground(k.xb))); x.stroke(); x.setLineDash([]);
+  x.fillStyle = col('--red'); x.beginPath(); x.arc(tx(k.xc), ty(k.yc), 5, 0, 7); x.fill();
+  const v = p.meth === 'f' ? k.F : k.B, lab = `FS = ${fmt(v)}`;
+  x.font = '600 14px "IBM Plex Sans",sans-serif'; const tw = x.measureText(lab).width;
+  const lx = Math.min(tx(k.xc) + 10, W - tw - 14), ly = Math.max(ty(k.yc) - 10, 22);
+  x.fillStyle = col('--panel'); x.fillRect(lx - 4, ly - 15, tw + 8, 20); x.fillStyle = col('--red'); x.fillText(lab, lx, ly);
+  // cota H
+  x.fillStyle = col('--ink'); x.font = '12px "IBM Plex Sans",sans-serif';
+  x.fillText(`H = ${p.H} m`, tx(L) + 6, ty(H / 2)); x.fillText(`β = ${p.beta}°`, tx(0) + 8, ty(0) - 6);
+}
+function ramp(t) { const a = [[212,50,28],[224,176,0],[47,125,79]], i = t < .5 ? 0 : 1, u = t < .5 ? t * 2 : (t - .5) * 2; const c = a[i].map((v, j) => Math.round(v + (a[i + 1][j] - v) * u)); return `rgb(${c})`; }
+const ro = new ResizeObserver(draw); ro.observe(cv);
+
+$('f').addEventListener('submit', e => { e.preventDefault(); run(); });
+$('meth').addEventListener('change', () => { if (last && last.best) { run(); } });
+$('t-circ').addEventListener('click', () => setMode('circ'));
+$('t-inf').addEventListener('click', () => setMode('inf'));
+$('reset').addEventListener('click', () => { for (const k of ids) $(k).value = DEF[k]; run(); });
+$('copy').addEventListener('click', async () => {
+  const p = read(); let t = `Cálculo de taludes — ${new Date().toLocaleString('es-ES')}\nH=${p.H} m, β=${p.beta}°, γ=${p.g} kN/m³, c'=${p.c} kPa, φ'=${p.phi}°, kh=${p.kh}\n`;
+  if (mode === 'inf' && last && last.FS) t += `Talud infinito (z=${p.z} m, m=${p.m}): FS=${fmt(last.FS)}\n`;
+  else if (last && last.best && last.best.b) { const b = last.best.b, f = last.best.f; t += `D=${p.D} m, q=${p.q} kPa, ru=${p.ru}\nFS Bishop=${fmt(b.B)} (centro ${fmt(b.xc)}; ${fmt(b.yc)}, R=${fmt(b.R)} m)\nFS Fellenius=${fmt(f.F)} (centro ${fmt(f.xc)}; ${fmt(f.yc)}, R=${fmt(f.R)} m)\nFS exigido=${fmt(p.fsr)}\n`; }
+  try { await navigator.clipboard.writeText(t); $('copied').textContent = 'Resultados copiados.'; } catch (e) { $('copied').textContent = 'No se pudo copiar automáticamente.'; }
+});
+setMode(mode);
+}
+}
+</script>
+</body>
+</html>
